@@ -1,0 +1,107 @@
+{
+  "cells": [
+    {
+      "cell_type": "markdown",
+      "metadata": {
+        "id": "view-in-github",
+        "colab_type": "text"
+      },
+      "source": [
+        "<a href=\"https://colab.research.google.com/github/ayumitsurugane-collab/vale-das-cerejeiras/blob/main/ComfyUI\" target=\"_parent\"><img src=\"https://colab.research.google.com/assets/colab-badge.svg\" alt=\"Open In Colab\"/></a>"
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": null,
+      "metadata": {
+        "id": "VjYy0F2gZIPR",
+        "colab": {
+          "base_uri": "https://localhost:8080/"
+        },
+        "outputId": "f5ca73a6-5919-44d4-94e7-2933c721fed8"
+      },
+      "outputs": [
+        {
+          "output_type": "stream",
+          "name": "stdout",
+          "text": [
+            "Instalando cloudflared...\n",
+            "Instalando dependências do ComfyUI...\n"
+          ]
+        }
+      ],
+      "source": [
+        "import os, re, subprocess, sys, threading, time\n",
+        "\n",
+        "# 1. Garante que o cloudflared está instalado no ambiente do Colab\n",
+        "if not os.path.exists(\"/usr/local/bin/cloudflared\"):\n",
+        "    print(\"Instalando cloudflared...\")\n",
+        "    subprocess.run(\"wget -q https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -O /usr/local/bin/cloudflared\", shell=True)\n",
+        "    subprocess.run(\"chmod +x /usr/local/bin/cloudflared\", shell=True)\n",
+        "\n",
+        "# 2. Verifica se o ComfyUI existe e o clona se necessário\n",
+        "if not os.path.exists(\"/tmp/ComfyUI\"):\n",
+        "    print(\"Diretório /tmp/ComfyUI não encontrado. Clonando o ComfyUI...\")\n",
+        "    subprocess.run([\"git\", \"clone\", \"https://github.com/comfyanonymous/ComfyUI.git\", \"/tmp/ComfyUI\"])\n",
+        "\n",
+        "# 3. Instala os pacotes/dependências obrigatórias do ComfyUI\n",
+        "print(\"Instalando dependências do ComfyUI...\")\n",
+        "subprocess.run([sys.executable, \"-m\", \"pip\", \"install\", \"-r\", \"requirements.txt\"], cwd=\"/tmp/ComfyUI\", stdout=subprocess.DEVNULL)\n",
+        "\n",
+        "# Reinicia instâncias anteriores para evitar portas ocupadas\n",
+        "subprocess.run(\"pkill -f 'ComfyUI/main.py' || true; pkill -f 'main.py' || true; pkill -f cloudflared || true\", shell=True)\n",
+        "time.sleep(2)\n",
+        "\n",
+        "# Inicia o servidor do ComfyUI\n",
+        "comfy = subprocess.Popen(\n",
+        "    [sys.executable, \"main.py\", \"--listen\", \"0.0.0.0\", \"--port\", \"8188\", \"--lowvram\", \"--enable-cors-header\", \"*\"],\n",
+        "    cwd=\"/tmp/ComfyUI\",\n",
+        "    stdout=subprocess.PIPE,\n",
+        "    stderr=subprocess.STDOUT,\n",
+        "    text=True,\n",
+        ")\n",
+        "\n",
+        "def show_comfy():\n",
+        "    for line in comfy.stdout:\n",
+        "        if any(k in line for k in (\"Starting server\", \"To see the GUI\", \"Error\", \"Traceback\", \"ModuleNotFoundError\")):\n",
+        "            print(\"[ComfyUI]\", line, end=\"\", flush=True)\n",
+        "\n",
+        "threading.Thread(target=show_comfy, daemon=True).start()\n",
+        "time.sleep(10)\n",
+        "\n",
+        "# Inicia o túnel de conexão externa usando o cloudflared instalado\n",
+        "tunnel = subprocess.Popen(\n",
+        "    [\"cloudflared\", \"tunnel\", \"--url\", \"http://127.0.0.1:8188\", \"--http-host-header\", \"localhost:8188\"],\n",
+        "    stdout=subprocess.PIPE,\n",
+        "    stderr=subprocess.STDOUT,\n",
+        "    text=True,\n",
+        ")\n",
+        "\n",
+        "for line in tunnel.stdout:\n",
+        "    m = re.search(r\"https://[a-zA-Z0-9-]+\\.trycloudflare\\.com\", line)\n",
+        "    if m:\n",
+        "        print(\"\\n========================================================\", flush=True)\n",
+        "        print(\"CLIQUE AQUI PARA ABRIR O COMFYUI:\", m.group(0), flush=True)\n",
+        "        print(\"========================================================\\n\", flush=True)\n",
+        "        break"
+      ]
+    }
+  ],
+  "metadata": {
+    "accelerator": "GPU",
+    "colab": {
+      "gpuType": "T4",
+      "provenance": [],
+      "include_colab_link": true
+    },
+    "kernelspec": {
+      "display_name": "Python 3",
+      "name": "python3"
+    },
+    "language_info": {
+      "name": "python"
+    }
+  },
+  "nbformat": 4,
+  "nbformat_minor": 0
+}
